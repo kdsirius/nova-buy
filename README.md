@@ -1,30 +1,31 @@
-# 团购营销交易系统（Group Buy Market）
+# NovaBuy 星驰拼购 — 分布式拼团营销与交易平台
 
 ## 项目介绍
 
-面向电商拼团场景的分布式双服务交易系统，本仓库以 Monorepo 形式统一管理 **1 个自研通用技术组件 Starter** 与 **2 个独立 Spring Boot MVC 业务服务**：
+面向电商拼团场景的分布式双服务交易平台，本仓库以 Monorepo（根坐标 `com.sirius:nova-buy`）统一管理 **1 个自研通用技术组件 Starter** 与 **2 个独立 Spring Boot MVC 业务服务**，三模块采用平级互斥三级包（`com.sirius.common` / `com.sirius.groupbuy` / `com.sirius.mall`）实现组件扫描严格隔离：
 
-- **`common-wrench-starter`（自研通用技术组件 Spring Boot Starter）**：标准薄 JAR，基于 Spring Boot 2.7 `AutoConfiguration.imports` 与条件装配提供可复用的横切能力（已沉淀动态配置中心 DCC 与基于 Spring 原生 `Advisor` 的动态限流组件：前者复用宿主 `RedissonClient` 并通过结构化 Redis Pub/Sub 实现集群热更新，后者零 AspectJ 依赖并与 DCC 无缝联动）。
-- **`group-buy-service`（拼团营销服务，启动类 `GroupBuyApplication`，端口 `8091`）**：提供优惠试算（含函数式旁路缓存与双层降级）、人群标签过滤、开团/参团锁单（含 Redis Lua 无锁库存预占）、支付后成团结算以及成团回调通知（含 Redisson 独占锁防重，支持 HTTP 与 RabbitMQ）。
-- **`s-pay-mall-service`（商城支付对接服务，启动类 `SPayMallApplication`，端口 `8080`）**：提供微信扫码登录、普通下单与拼团下单（调用拼团锁单）、支付宝沙箱/本地模拟支付与回调结算、消费拼团成团 MQ 以及内部发货 MQ 异步履约。
+- **`nova-buy-common`（自研通用技术组件 Spring Boot Starter，包根 `com.sirius.common`）**：标准薄 JAR，基于 Spring Boot 2.7 `AutoConfiguration.imports` 与条件装配提供可复用的横切能力（已沉淀动态配置中心 DCC 与基于 Spring 原生 `Advisor` 的动态限流组件：前者复用宿主 `RedissonClient` 并通过结构化 Redis Pub/Sub 频道 `NOVA_DCC_TOPIC_*` 实现集群热更新，后者零 AspectJ 依赖并与 DCC 无缝联动）。
+- **`nova-group-buy-service`（拼团营销服务，启动类 `com.sirius.groupbuy.GroupBuyApplication`，端口 `8091`）**：提供优惠试算（含函数式旁路缓存与双层降级）、人群标签过滤、开团/参团锁单（含 Redis Lua 无锁库存预占）、支付后成团结算、基于 `uuid` 的公共回调通知任务以及全场景逆向退单与锁单量幂等恢复。
+- **`nova-mall-service`（商城交易服务，启动类 `com.sirius.mall.MallApplication`，端口 `8080`）**：提供微信扫码登录、普通下单与拼团下单（调用拼团锁单）、支付宝沙箱/本地 Mock 双模式支付与退款、消费拼团成团与退单 MQ、用户订单游标分页以及内部发货 MQ 异步履约。
 
 ## 仓库结构
 
 ```text
-group-buy-market/
+nova-buy/
 ├── pom.xml                           # 根聚合 POM（IDEA 打开根目录即可同时导入全部 3 个模块）
-├── common-wrench-starter/            # 自研通用技术组件 Starter（薄 JAR，DCC 与动态限流自动装配）
-├── group-buy-service/                # 拼团营销服务（Spring Boot 2.7.12 + JDK 8）
-├── s-pay-mall-service/               # 商城支付对接服务（Spring Boot 2.7.12 + JDK 8）
+├── nova-buy-common/                  # 自研通用技术组件 Starter（薄 JAR，com.sirius.common）
+├── nova-group-buy-service/           # 拼团营销服务（Spring Boot 2.7.12 + JDK 8，com.sirius.groupbuy）
+├── nova-mall-service/                # 商城交易服务（Spring Boot 2.7.12 + JDK 8，com.sirius.mall）
 └── docs/
+    ├── arch/                         # 系统现态架构总览与核心工程不变量
+    ├── adr/                          # 单节/阶段决策与验证卡
     ├── dev-ops/
     │   ├── nginx/
     │   │   ├── group-buy/            # 拼团演示前端
     │   │   └── s-pay-mall/           # 商城前端页面与 Nginx 配置
     │   ├── mysql/sql/                # 数据库初始化 SQL
     │   └── docker-compose-*.yml      # 基础中间件编排
-    ├── natapp/                       # 本地内网穿透脱敏配置模板与说明
-    └── study/                        # 章节学习笔记
+    └── natapp/                       # 本地内网穿透脱敏配置模板与说明
 ```
 
 ## 业务全流程
@@ -43,15 +44,15 @@ group-buy-market/
 1. **准备基础环境**
    - 安装 JDK 8 和 Maven（确保 `JAVA_HOME` 指向 JDK 8），启动本地 MySQL、Redis 与 RabbitMQ。
    - 初始化拼团数据库 `group_buy_market`：[docs/dev-ops/mysql/sql/group_buy_market.sql](docs/dev-ops/mysql/sql/group_buy_market.sql)
-   - 初始化商城数据库 `s-pay-mall-market`：[s-pay-mall-service/src/main/resources/sql/s-pay-mall-market.sql](s-pay-mall-service/src/main/resources/sql/s-pay-mall-market.sql)
+   - 初始化商城数据库 `s-pay-mall-market`：[nova-mall-service/src/main/resources/sql/s-pay-mall-market.sql](nova-mall-service/src/main/resources/sql/s-pay-mall-market.sql)
 
 2. **准备本地配置文件（两服务统一默认 `local` 环境，真实配置已被 `.gitignore` 忽略）**
-   - 拼团服务：复制 `group-buy-service/src/main/resources/application-local-template.yml` 为 `application-local.yml`，填写本机 MySQL、Redis 与 RabbitMQ 连接参数。
-   - 商城服务：复制 `s-pay-mall-service/src/main/resources/application-local-template.yml` 为 `application-local.yml`，填写本机 MySQL、RabbitMQ、微信测试号与支付宝沙箱配置。
+   - 拼团服务：复制 `nova-group-buy-service/src/main/resources/application-local-template.yml` 为 `application-local.yml`，填写本机 MySQL、Redis 与 RabbitMQ 连接参数。
+   - 商城服务：复制 `nova-mall-service/src/main/resources/application-local-template.yml` 为 `application-local.yml`，填写本机 MySQL、RabbitMQ、微信测试号与支付宝沙箱配置。
    - 内网穿透（联调微信/支付宝异步回调时需要）：参考 [docs/natapp/README.md](docs/natapp/README.md)，复制 `docs/natapp/config.ini.example` 为 `config.ini` 并填入自己的 `authtoken`。
 
 3. **构建与启动**
-   - 在 IDEA 中直接打开仓库根目录 `group-buy-market`，自动识别全部 3 个 Maven 模块（`common-wrench-starter`、`group-buy-service`、`s-pay-mall-service`），分别运行 `com.sirius.GroupBuyApplication`（8091）与 `com.sirius.SPayMallApplication`（8080）。
+   - 在 IDEA 中直接打开仓库根目录，自动识别全部 3 个 Maven 模块（`nova-buy-common`、`nova-group-buy-service`、`nova-mall-service`），分别运行 `com.sirius.groupbuy.GroupBuyApplication`（8091）与 `com.sirius.mall.MallApplication`（8080）。
    - 或在仓库根目录一次性打包全量模块：
 
    ```bash

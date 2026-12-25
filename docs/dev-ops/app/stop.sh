@@ -1,1 +1,1 @@
-docker stop group-buy-market
+docker stop nova-group-buy-service

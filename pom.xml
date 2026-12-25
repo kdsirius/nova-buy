@@ -5,14 +5,14 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.sirius</groupId>
-    <artifactId>group-buy-market</artifactId>
+    <artifactId>nova-buy</artifactId>
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <!-- Monorepo 聚合工程：通用 Starter 模块 + 双业务服务，各子模块保持独立 Spring Boot 2.7.12 父工程 -->
+    <!-- NovaBuy（星驰拼购）Monorepo 聚合工程：通用 Starter 模块 + 双业务服务，各子模块保持独立 Spring Boot 2.7.12 父工程 -->
     <modules>
-        <module>common-wrench-starter</module>
-        <module>group-buy-service</module>
-        <module>s-pay-mall-service</module>
+        <module>nova-buy-common</module>
+        <module>nova-group-buy-service</module>
+        <module>nova-mall-service</module>
     </modules>
 </project>

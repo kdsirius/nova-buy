@@ -1,16 +1,16 @@
 # 系统现态架构总览（Living Spec）
 
-> 本文件只描述**仓库当前最新真实状态**（截至 `47 / 3-8`）。每次功能迭代后必须就地同步更新，禁止保留过时描述。
+> 本文件只描述**仓库当前最新真实状态**（截至阶段 A.1：NovaBuy 服务名统一与三级包名规范化）。每次功能迭代后必须就地同步更新，禁止保留过时描述。
 
-## 1. 模块结构（单仓库三模块 MVC Monorepo）
+## 1. 模块结构（NovaBuy 单仓库三模块 MVC Monorepo，根 POM `com.sirius:nova-buy`）
 
 | 模块 | 端口 / 产物 | 包根与核心职责 |
 | --- | --- | --- |
-| `common-wrench-starter` | 薄 JAR（无 repackage） | `com.sirius.wrench.dcc`（Redis Pub/Sub 动态配置中心，支持结构化消息与含冒号默认值）、`com.sirius.wrench.ratelimiter`（基于 Spring 原生 `Advisor` 的零 AspectJ 令牌桶限流 + 黑名单 + DCC 动态开关） |
-| `group-buy-service` | `8091` / Fat JAR | `com.sirius`：拼团试算、人群过滤、Redis Lua 无锁锁单、支付结算、基于 `uuid` 的公共通知任务服务与 MQ 发布、完整三场景逆向退单策略（含 HTTP 接口与超时未支付扫描 Job）及消费退单 MQ 幂等恢复 Redis 锁单量 |
-| `s-pay-mall-service` | `8080` / Fat JAR | `com.sirius`：微信扫码（含指纹场景绑定）、下单联动拼团锁单、支付宝/本地 Mock 双模式支付与退款、消费成团 MQ 推进履约发货、用户订单倒序游标分页、双服务退单分流与消费拼团退单 MQ 闭环（活跃前端位于 `docs/dev-ops/nginx/s-pay-mall/html/`） |
+| `nova-buy-common` | 薄 JAR（无 repackage） | `com.sirius.common.dcc`（Redis Pub/Sub 动态配置中心，配置前缀 `nova.dcc`，频道 `NOVA_DCC_TOPIC_*`）、`com.sirius.common.ratelimiter`（基于 Spring 原生 `Advisor` 的零 AspectJ 令牌桶限流 + 黑名单 + DCC 动态开关，配置前缀 `nova.rate-limiter`） |
+| `nova-group-buy-service` | `8091` / `nova-group-buy-service.jar` | `com.sirius.groupbuy`（`GroupBuyApplication`）：拼团试算、人群过滤、Redis Lua 无锁锁单、支付结算、基于 `uuid` 的公共通知任务服务与 MQ 发布、完整三场景逆向退单策略（含 HTTP 接口与超时未支付扫描 Job）及消费退单 MQ 幂等恢复 Redis 锁单量 |
+| `nova-mall-service` | `8080` / `nova-mall-service.jar` | `com.sirius.mall`（`MallApplication`）：微信扫码（含指纹场景绑定）、下单联动拼团锁单、支付宝/本地 Mock 双模式支付与退款、消费成团 MQ 推进履约发货、用户订单倒序游标分页、双服务退单分流与消费拼团退单 MQ 闭环（活跃前端位于 `docs/dev-ops/nginx/s-pay-mall/html/`） |
 
-两个业务服务内部包对称：`controller` / `mq` / `job` / `service` / `repository` / `mapper` / `client` / `model`（`bo`/`dto`/`po`/`enums`）/ `config` / `common`。
+三模块采用严格平级互斥三级包（`com.sirius.common` / `com.sirius.groupbuy` / `com.sirius.mall`），确保业务主类默认 `@ComponentScan` 不会误扫 Starter 自动配置；两个业务服务内部包对称：`controller` / `mq` / `job` / `service` / `repository` / `mapper` / `client` / `model`（`bo`/`dto`/`po`/`enums`）/ `config` / `common`，且 `src/test/java` 镜像主源码包根。
 
 ## 2. 核心数据表与状态机（`group_buy_market`）
 
@@ -29,18 +29,18 @@
 
 | 交换机 | Routing Key | 队列 | 生产者 → 消费者 |
 | --- | --- | --- | --- |
-| `group_buy_market_exchange` | `topic.team_success` | `group_buy_market_queue_2_topic_team_success` / `s_pay_mall_queue_2_topic_team_success` | `group-buy-service`（成团通知）→ 拼团侧日志监听 & `s-pay-mall-service`（`TeamSuccessMessageListener` 推进 `MARKET` 并发内部发货 MQ） |
-| `group_buy_market_exchange` | `topic.team_refund` | `group_buy_market_queue_2_topic_team_refund` / `s_pay_mall_queue_2_topic_team_refund` | `group-buy-service`（退单通知）→ 拼团侧 `RefundSuccessMessageListener`（未成团幂等递增 `_recovery`、已成团跳过）& 商城侧 `RefundSuccessMessageListener`（独立队列消费：未支付仅幂等关单、已支付原路退款后关单） |
-| `s_pay_mall_exchange` | `topic.order_pay_success` | `s_pay_mall_queue_2_topic_order_pay_success` | `s-pay-mall-service`（`OrderServiceImpl`）→ `s-pay-mall-service`（`OrderPaySuccessMessageListener` 推进 `DEAL_DONE`） |
+| `group_buy_market_exchange` | `topic.team_success` | `group_buy_market_queue_2_topic_team_success` / `s_pay_mall_queue_2_topic_team_success` | `nova-group-buy-service`（成团通知）→ 拼团侧日志监听 & `nova-mall-service`（`TeamSuccessMessageListener` 推进 `MARKET` 并发内部发货 MQ） |
+| `group_buy_market_exchange` | `topic.team_refund` | `group_buy_market_queue_2_topic_team_refund` / `s_pay_mall_queue_2_topic_team_refund` | `nova-group-buy-service`（退单通知）→ 拼团侧 `RefundSuccessMessageListener`（未成团幂等递增 `_recovery`、已成团跳过）& 商城侧 `RefundSuccessMessageListener`（独立队列消费：未支付仅幂等关单、已支付原路退款后关单） |
+| `s_pay_mall_exchange` | `topic.order_pay_success` | `s_pay_mall_queue_2_topic_order_pay_success` | `nova-mall-service`（`OrderServiceImpl`）→ `nova-mall-service`（`OrderPaySuccessMessageListener` 推进 `DEAL_DONE`） |
 
-### Redis Key 规范（`group-buy-service`）
+### Redis Key 规范（`nova-group-buy-service`）
 
 - **组队无锁预占**：`group_buy_market_team_stock_{activityId}_{teamId}`（参团计数，不含开团首笔）
 - **预占失败/退单恢复量**：`group_buy_market_team_stock_{activityId}_{teamId}_recovery`（正向失败回滚 TTL = `validTime + 60` 分钟；退单 MQ 恢复使用带 `1` 天 TTL 的原子自增脚本）
 - **退单恢复锁单量幂等防重锁**：`group_buy_market_refund_lock_{orderId}`（`SETNX`，TTL = `30` 天，消费递增失败时释放锁并重抛触发 MQ 重试）
 - **序号兜底占位**：`group_buy_market_team_stock_{activityId}_{teamId}_{occupy}`（`SETNX` 防极端冲突）
 - **旁路业务缓存**：活动/折扣短 Key（`RedisCacheHelper`，30 分钟 TTL）
-- **DCC 动态配置**：由 `common-wrench-starter` 统一按 `sirius.wrench.dcc.system`（`group-buy-market`）命名空间与 Pub/Sub Channel 管理
+- **DCC 动态配置**：由 `nova-buy-common` 统一按 `nova.dcc.system`（`group-buy-market`）命名空间与 Pub/Sub 频道 `NOVA_DCC_TOPIC_{system}` 管理
 - **通知任务分布式锁**：`GroupBuyNotifyJob` 抢占 `group_buy_market_notify_job_exec`（Redisson `tryLock(3, 0, SECONDS)` 看门狗续期）
 - **超时未支付退单任务分布式锁**：`TimeoutRefundJob` 抢占 `group_buy_market_timeout_refund_job_exec`（Redisson `tryLock(3, 0, SECONDS)` 看门狗续期）
 
