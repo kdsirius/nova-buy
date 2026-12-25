@@ -1,0 +1,2 @@
+com.sirius.common.dcc.config.DccAutoConfiguration
+com.sirius.common.ratelimiter.config.RateLimiterAutoConfiguration

@@ -13,14 +13,16 @@
 - **主/被动双降级缺一不可**：`RedisCacheHelper` 同时支持 DCC 开关 `cacheOpenSwitch`（`1` 为主动降级直连 DB）与 Redis 读写异常捕获（Redis 宕机时 DCC 也失灵，靠异常捕获自动回源 DB，但 DB 自身异常必须原样上抛）。
 - **首页试算与锁单强校验严禁共用旁路缓存**：30 分钟 TTL 旁路缓存仅用于 `ActivityRepository.queryGroupBuyActivityDiscount`（读多写少试算页）；`TradeRepository` 锁单强校验必须直查 DB，防止活动下线后 30 分钟资损窗口。
 
-## 3. 自研 Starter 与动态限流（35 / 2-21 & 36 / 2-22）
+## 3. 自研 Starter、三级包隔离与动态限流（35 / 2-21、36 / 2-22 & 阶段 A.1）
 
-- **`common-wrench-starter` 保持薄 JAR**：通过 Spring Boot 2.7 `AutoConfiguration.imports` 自动装配，复用宿主 `RedissonClient`（`optional=true` + `@ConditionalOnBean`），严禁加 `spring-boot-maven-plugin repackage`。
+- **`nova-buy-common` 保持薄 JAR 与三级包严格隔离**：通过 Spring Boot 2.7 `AutoConfiguration.imports` 自动装配，复用宿主 `RedissonClient`（`optional=true` + `@ConditionalOnBean`），严禁加 `spring-boot-maven-plugin repackage`；Starter 包根 `com.sirius.common` 与业务主类包根 `com.sirius.groupbuy`、`com.sirius.mall` 必须保持平级互斥，**严禁将业务启动类放回二级包 `com.sirius`**（否则默认 `@ComponentScan` 会误扫 Starter 的 `@AutoConfiguration` 类破坏条件装配隔离）。
+- **配置与频道契约**：`nova-buy-common` 配置前缀固定为 `nova.dcc.*` 与 `nova.rate-limiter.*`，DCC Redis Pub/Sub 频道固定为 `NOVA_DCC_TOPIC_{system}`；业务服务 `application.yml` 统一使用标准 `spring.application.name`（禁用 `spring.config.name`）。
 - **防过早实例化与基础设施角色**：
   - `DccBeanPostProcessor` 须用 `static @Bean` + `ObjectProvider` 延迟获取依赖，避免提前实例化普通 Bean 跳过后处理器；
   - DCC 动态配置承载对象必须是独立普通 Bean（如 `RateLimiterDynamicSwitch`），且配置项拆分使用 `split(":", 2)` 保护含冒号默认值；
   - `RateLimiterAutoConfiguration` 注册的原生 `Advisor` 必须标注 `@Role(BeanDefinition.ROLE_INFRASTRUCTURE)`，否则会被 Spring 代理创建器过滤或引发告警；
   - 限流缓存 Key 必须包含**方法签名隔离前缀**（`compositeKey`），禁止仅用业务参数值导致跨接口串台。
+- **回归单测保护（Starter 与包隔离共 6 项）**：`nova-buy-common` 的 `CommonAutoConfigurationUnitTest`（4 项，覆盖 `AutoConfiguration.imports`、DCC/限流条件装配、`NOVA_DCC_TOPIC_` 与 `ROLE_INFRASTRUCTURE`）与双业务服务各自的 `PackageBoundaryUnitTest`（各 1 项，锁死三级包隔离与 `spring.application.name`）。
 
 ## 4. 正逆向状态机、CAS 互斥、通知任务、限购、锁单量恢复与定时扫描边界（40 / 2-26 ~ 45 / 2-31）
 
@@ -58,9 +60,9 @@
   - **拼团单（`marketType == 1`）必须先调拼团再改本地状态**：`GroupBuyMarketClient.refundMarketPayOrder` 兼容 `success` / `repeat`，HTTP/空响应/非 `0000`/非法 code/`userId` 失配/IO 异常均抛 `AppException` 严禁静默吞异常；
   - `pay_order_mapper.xml#markOrderWaitRefund` 必须保留 `where user_id = #{userId} and order_id = #{orderId} and status in ('PAY_SUCCESS', 'MARKET', 'DEAL_DONE')` 旧状态 CAS 守卫（绝不允许把极速 MQ 已置 `CLOSE` 的订单倒退回 `WAIT_REFUND`）；`pay_order_mapper.xml#refundOrder` 必须保留 `status != 'CLOSE'` CAS 守卫。
 - **退单 MQ 独立队列、毒消息隔离与幂等防双退**：
-  - `s-pay-mall-service/src/main/resources/application.yml` 必须声明独立队列 `s_pay_mall_queue_2_topic_team_refund` 绑定 `group_buy_market_exchange` / `topic.team_refund`，**严禁与拼团侧共用 `group_buy_market_queue_2_topic_team_refund` 抢消息**；
+  - `nova-mall-service/src/main/resources/application.yml` 必须声明独立队列 `s_pay_mall_queue_2_topic_team_refund` 绑定 `group_buy_market_exchange` / `topic.team_refund`，**严禁与拼团侧共用 `group_buy_market_queue_2_topic_team_refund` 抢消息**；
   - `RefundSuccessMessageListener` 须隔离空消息、畸形 JSON、缺 `type`/`userId`/`outTradeNo` 与未知 `type` 毒消息（告警确认跳过不抛异常），转为纯内部 `TeamRefundNotifyBO` 交给 `OrderServiceImpl.handleMarketRefundNotify`；
   - `unpaid_unlock` 严禁触发资金退款（仅幂等关闭未支付单）；`paid_unformed` / `paid_formed` 对已 `CLOSE` 订单必须幂等跳过防二次退款，渠道退款返回 `false` 或抛异常必须重抛触发 MQ 重试且绝不置 `CLOSE`。
 - **支付/退款双模式收敛与外部响应兼容**：预下单与退款统一收敛于 `IPaymentClient`（默认 `alipay.mode=alipay` 激活 `AlipayClient` 与 `NoPayNotifyOrderJob`；`alipay.mode=mock` 激活 `MockPaymentClient` 本地模拟闭环），金额传参统一使用 `BigDecimal.toPlainString()` 防科学计数法；`Retrofit2Config` 必须显式配置 `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES = false` 且 `LockMarketPayOrderResponseDTO` 保留 `teamId` 与拼团侧对齐，防止上游字段扩展触发 Jackson `UnrecognizedPropertyException` 被误报为网络失败。
 - **活跃前端单一入口与状态覆盖**：商城活跃静态页统一维护在 `docs/dev-ops/nginx/s-pay-mall/html/`，登录态沿用 `loginToken` Cookie，API 基地址采用 Nginx 同源/本地 `8080` 智能探测；订单页必须安全使用 DOM API 渲染（禁用 `innerHTML` 拼接业务数据）、覆盖全部 7 个 `OrderStatus`（含 `MARKET` 与 `WAIT_REFUND` 禁用态）并判空展示 `payAmount != null ? payAmount : totalAmount`。
-- **回归单测保护（商城侧 21 项，全仓合计 70 项）**：商城游标分页、退单分流、双 CAS 守卫、拼团退单 RPC 契约、MQ 毒消息/幂等退款、支付双模式、Retrofit2 宽容反序列化与 SQL/MQ 配置契约已由 `OrderListAndRefundUnitTest`（9 项）与 `OrderRefundClosedLoopUnitTest`（12 项）共 21 项纯内存单测锁定，随 `mvn test` 与 GitHub Actions CI 自动执行。
+- **回归单测保护（商城侧 22 项，全仓合计 76 项）**：商城游标分页、退单分流、双 CAS 守卫、拼团退单 RPC 契约、MQ 毒消息/幂等退款、支付双模式、Retrofit2 宽容反序列化、SQL/MQ 配置契约与三级包隔离已由 `OrderListAndRefundUnitTest`（9 项）、`OrderRefundClosedLoopUnitTest`（12 项）与 `PackageBoundaryUnitTest`（1 项）共 22 项纯内存单测锁定；加上 `nova-buy-common` 4 项与 `nova-group-buy-service` 50 项（含 `PackageBoundaryUnitTest` 1 项），全仓共 76 项随 `mvn test` 与 GitHub Actions CI 自动执行。

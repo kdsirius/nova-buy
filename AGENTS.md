@@ -1,4 +1,4 @@
-# 拼团交易平台 — 工程协作规范（AGENTS.md）
+# NovaBuy（星驰拼购）— 工程协作规范（AGENTS.md）
 
 > 本仓库采用 **Vibe Engineering 2.0（小步增量 + 自动化单测护栏 + 现态文档）** 开发模式。所有回复使用中文。
 
@@ -8,10 +8,10 @@
 
 | 路径 | 职责 / 入口 |
 | --- | --- |
-| `pom.xml` | 根聚合 POM（按顺序聚合以下三模块） |
-| `common-wrench-starter/` | 自研轻量级 Spring Boot Starter（标准薄 JAR，包根 `com.sirius.wrench`，提供 DCC 动态配置与原生 Advisor 动态限流；**严禁加 repackage/shade**） |
-| `group-buy-service/` | 拼团营销服务（`GroupBuyApplication`，端口 `8091`，库 `group_buy_market`） |
-| `s-pay-mall-service/` | 商城支付对接服务（`SPayMallApplication`，端口 `8080`，库 `s-pay-mall-market`） |
+| `pom.xml` | 根聚合 POM（`com.sirius:nova-buy`，按顺序聚合以下三模块） |
+| `nova-buy-common/` | 自研轻量级 Spring Boot Starter（标准薄 JAR，包根 `com.sirius.common`，配置前缀 `nova.dcc` / `nova.rate-limiter`，提供 DCC 动态配置与原生 Advisor 动态限流；**严禁加 repackage/shade**） |
+| `nova-group-buy-service/` | 拼团营销服务（`com.sirius.groupbuy.GroupBuyApplication`，端口 `8091`，库 `group_buy_market`） |
+| `nova-mall-service/` | 商城交易服务（`com.sirius.mall.MallApplication`，端口 `8080`，库 `s-pay-mall-market`） |
 | `docs/dev-ops/` | MySQL 脚本、Nginx/前端页（`group-buy/`、`s-pay-mall/`）、Docker 编排 |
 | `docs/arch/` | **AI 必读现态真相文档**（`system-overview.md`、`invariants.md`），每次改动后就地同步更新 |
 | `docs/adr/` | 单节极简决策与验证卡（每节 30~50 行，按需查阅） |

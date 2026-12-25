@@ -39,9 +39,9 @@
 
 ### 阶段 A：平台工程化升级（优先）
 
-1. **服务名统一与三级包名规范化**（`待讨论`）：统一三个模块的服务名，将拼团与商城的二级包 `com.sirius` 升级为规范三级包并与 Starter 包隔离。
+1. **服务名统一与三级包名规范化**（`已通过`）：确立项目名 **NovaBuy（星驰拼购）**，统一根 POM `nova-buy` 与三模块 `nova-buy-common` / `nova-group-buy-service` / `nova-mall-service`，升级为平级互斥三级包 `com.sirius.common` / `com.sirius.groupbuy` / `com.sirius.mall`（`GroupBuyApplication` / `MallApplication`）并统一配置前缀 `nova.dcc` / `nova.rate-limiter` 与标准 `spring.application.name`；全仓纯内存单测 76/76 全绿（新增 6 项自动装配与包隔离守卫，破坏性实验 2/2 拦截生效），真实双服务 JAR、Natapp 隧道、DCC 热更新与 `ego-browser` 未支付/已支付退单退款 MQ 闭环自测全部通过（详见 [`adr/A1-module-and-package-naming.md`](adr/A1-module-and-package-naming.md)）。
 2. **JDK 升级至 21**（`待讨论`）：评估并规划 JDK 21 升级（含是否同步升级 Spring Boot 3.x、CI 与容器基础镜像更新）。
-3. **商城服务成熟化升级**（`待讨论`）：讨论替换或演进升级 `s-pay-mall-service` 的方案边界与拼团契约对接方式。
+3. **商城服务成熟化升级**（`待讨论`）：讨论演进升级 `nova-mall-service` 的方案边界与拼团契约对接方式。
 4. **前端工程化重构**（`待讨论`）：告别静态 HTML，选型并落地生产级前端工程与 Nginx 打包交付。
 
 ### 阶段 B：课程收官与生产闭环
